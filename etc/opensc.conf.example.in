@@ -89,6 +89,14 @@ app default {
 		# Default: leave
 		# reconnect_action = reset;
 		#
+		# How OpenSC calls PC/SC: "native" calls the provider library
+		# directly, "proxy" answers card presence checks (SCardGetStatusChange
+		# polls) and repeated SCardStatus calls from a background
+		# SCardGetStatusChange() in an own thread. This saves round trips to
+		# a remote pcscd. Not available on Windows and macOS.
+		# Default: native
+		# plugin = proxy;
+		#
 		# Enable pinpad if detected (PC/SC v2.0.2 Part 10)
 		# Default: true
 		# enable_pinpad = false;

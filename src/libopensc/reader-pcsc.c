@@ -846,6 +846,8 @@ static int pcsc_init(sc_context_t *ctx)
 	scconf_block *conf_block = NULL;
 	int ret = SC_ERROR_INTERNAL;
 	size_t i;
+	const char *plugin = "native";
+	const struct pcsc_ops *ops = &pcsc_native_ops;
 
 	gpriv = calloc(1, sizeof(struct pcsc_global_private_data));
 	if (gpriv == NULL) {
@@ -897,6 +899,7 @@ static int pcsc_init(sc_context_t *ctx)
 				"max_send_size", (int)gpriv->force_max_send_size);
 		gpriv->force_max_recv_size = scconf_get_int(conf_block,
 				"max_recv_size", (int)gpriv->force_max_recv_size);
+		plugin = scconf_get_str(conf_block, "plugin", plugin);
 	}
 
 	if (gpriv->cardmod) {
@@ -917,10 +920,27 @@ static int pcsc_init(sc_context_t *ctx)
 			(unsigned int)gpriv->reconnect_action, gpriv->enable_pinpad,
 			gpriv->enable_pace);
 
-	ret = pcsc_native_ops.init(ctx, gpriv->provider_library);
+	if (!strcmp(plugin, "proxy")) {
+		if (gpriv->cardmod)
+			sc_log(ctx, "PC/SC plugin proxy not used with cardmod");
+		else if (ctx->flags & SC_CTX_FLAG_NO_THREADS)
+			sc_log(ctx, "PC/SC plugin proxy needs a thread, the application does not allow it");
+		else
+			ops = &pcsc_proxy_ops;
+	} else if (strcmp(plugin, "native")) {
+		sc_log(ctx, "unknown PC/SC plugin '%s', using native", plugin);
+	}
+
+	ret = ops->init(ctx, gpriv->provider_library);
+	if (ret != SC_SUCCESS && ops != &pcsc_native_ops) {
+		sc_log(ctx, "PC/SC plugin %s not available, using native", ops->name);
+		ops = &pcsc_native_ops;
+		ret = ops->init(ctx, gpriv->provider_library);
+	}
 	if (ret != SC_SUCCESS)
 		goto out;
-	gpriv->pcsc = &pcsc_native_ops;
+	gpriv->pcsc = ops;
+	sc_log(ctx, "PC/SC plugin: %s", ops->name);
 
 	ctx->reader_drv_data = gpriv;
 	gpriv = NULL;

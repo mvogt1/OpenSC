@@ -644,6 +644,28 @@ app <replaceable>application</replaceable> {
 					</varlistentry>
 					<varlistentry>
 						<term>
+							<option>plugin = <replaceable>name</replaceable>;</option>
+						</term>
+						<listitem><para>
+								How OpenSC calls PC/SC.
+								<literal>native</literal> calls the
+								provider library directly.
+								<literal>proxy</literal> answers card
+								presence checks (SCardGetStatusChange()
+								polls) and repeated SCardStatus() calls
+								from a background
+								SCardGetStatusChange() instead of
+								asking PC/SC every time. This saves
+								round trips to a remote pcscd. OpenSC
+								starts an own thread for it, not
+								available on Windows and macOS, where
+								<literal>native</literal> is used
+								(Default: <literal>native</literal>).
+								This option has no effect in Windows' minidriver.
+						</para></listitem>
+					</varlistentry>
+					<varlistentry>
+						<term>
 							<option>enable_pinpad = <replaceable>bool</replaceable>;</option>
 						</term>
 						<listitem><para>

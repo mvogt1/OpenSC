@@ -63,6 +63,10 @@ struct pcsc_ops {
 
 /* Loads the PC/SC provider library */
 extern struct pcsc_ops pcsc_native_ops;
+/* Answers SCardGetStatusChange() polls and repeated SCardStatus() calls from
+ * a monitor thread, forwards the other calls to pcsc_native_ops. init()
+ * fails with SC_ERROR_NOT_SUPPORTED where the monitor is not available. */
+extern struct pcsc_ops pcsc_proxy_ops;
 
 #ifdef __cplusplus
 }
