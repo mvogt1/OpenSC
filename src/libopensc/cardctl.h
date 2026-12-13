@@ -85,7 +85,6 @@ enum {
 	 * JCOP specific calls
 	 */
 	SC_CARDCTL_JCOP_BASE = _CTL_PREFIX('J', 'C', 'P'),
-	SC_CARDCTL_JCOP_GENERATE_KEY,
 	SC_CARDCTL_JCOP4_GENERATE_KEY,
 
 	/*
@@ -412,14 +411,6 @@ typedef struct sc_starcos_gen_key_data_st {
 	size_t	key_length;
 	u8	*modulus;
 } sc_starcos_gen_key_data;
-
-struct sc_cardctl_jcop_genkey  {
-     unsigned long exponent;
-     sc_path_t pub_file_ref;
-     sc_path_t pri_file_ref;
-     unsigned char *	pubkey;
-     size_t		pubkey_len;
-};
 
 struct sc_cardctl_jcop4_genkey {
 	size_t key_bits;
