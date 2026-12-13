@@ -592,7 +592,7 @@ static int jcop4_compute_signature(sc_card_t *card,
      }
 
 /*
-  Card does not use a padding indicator byte, so we cannotdelegate to iso7816_decipher()
+  Card does not use a padding indicator byte, so we cannot delegate to iso7816_decipher()
 */
 static int jcop4_decipher(struct sc_card *card,
 			 const u8 * crgram, size_t crgram_len,
@@ -609,6 +609,9 @@ static int jcop4_decipher(struct sc_card *card,
 	apdu.data = crgram;
 	apdu.datalen = crgram_len;
 	apdu.lc = crgram_len;
+	/* Without extended APDUs a 2048 bit cryptogram (256 bytes) needs command chaining. */
+	if (!(card->caps & SC_CARD_CAP_APDU_EXT))
+		apdu.flags |= SC_APDU_FLAGS_CHAINING;
 
 	apdu.resp = resp;
 	apdu.resplen = sizeof(resp);
@@ -616,14 +619,19 @@ static int jcop4_decipher(struct sc_card *card,
 
 	
 	r = sc_transmit_apdu(card, &apdu);
-	LOG_TEST_RET(card->ctx, r, "APDU transmit failed");
+	LOG_TEST_GOTO_ERR(card->ctx, r, "APDU transmit failed");
 	r = sc_check_sw(card, apdu.sw1, apdu.sw2);
-	LOG_TEST_RET(card->ctx, r, "PSO DECIPHER failed");
+	LOG_TEST_GOTO_ERR(card->ctx, r, "PSO DECIPHER failed");
 
-	if (apdu.resplen > outlen)
-		LOG_FUNC_RETURN(card->ctx, SC_ERROR_BUFFER_TOO_SMALL);
+	if (apdu.resplen > outlen) {
+		r = SC_ERROR_BUFFER_TOO_SMALL;
+		goto err;
+	}
 	memcpy(out, resp, apdu.resplen);
-	LOG_FUNC_RETURN(card->ctx, (int)apdu.resplen);
+	r = (int)apdu.resplen;
+err:
+	sc_mem_clear(resp, sizeof(resp));
+	LOG_FUNC_RETURN(card->ctx, r);
 }
 
 
