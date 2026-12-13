@@ -299,13 +299,30 @@ static int jcop_process_fci(struct sc_card *card, struct sc_file *file,
      u8 *sa;
      int r;
 
-     /* the FCI for EF's includes a bogus length for the overall structure!  */
-     if (buflen == 19)
-       buflen=24;
+     LOG_FUNC_CALLED(card->ctx);
+
+     /* The old BlueZ Driver had a note about a bogus length for EF FCI's:
+        The FCI for EF's includes a bogus length for the overall structure!
+        (and rewrote buflen 19 to 24)
+
+        Example ePKI 0x5032 with buflen 19:
+        00000000  80 02 00 d1 82 01 01 83  02 50 32 86 06 00 04 ff  |.........P2.....|
+        00000010  ff ff ff 7f 00 00                                 |......|
+
+        Example ePKI 0x540B with buflen 19:
+        00000000  80 02 05 16 82 01 01 83  02 54 0b 86 06 00 03 03  |.........T......|
+        00000010  ff ff 03 7f 00 00                                 |......|
+
+        => no need to overwrite the buflen.
+     */
+     //sc_log_hex(card->ctx, "  Process FCI buf:", buf, buflen);
+
+
      r=iso_ops->process_fci(card, file, buf, buflen);
      
      if (r < 0)
-	  return r;
+       LOG_FUNC_RETURN(card->ctx, r);
+
      /* the ASN tag 0x80 (file size) of a record file does not cover all records */
      if ((file->ef_structure == SC_FILE_EF_LINEAR_VARIABLE ||
 		     file->ef_structure == SC_FILE_EF_LINEAR_VARIABLE_TLV) &&
@@ -362,15 +379,14 @@ static int jcop_process_fci(struct sc_card *card, struct sc_file *file,
 	       if (nfiles) {
 		    filelist=malloc(2*nfiles);
 		    if (!filelist)
-			 return SC_ERROR_OUT_OF_MEMORY;
+                LOG_FUNC_RETURN(card->ctx, SC_ERROR_OUT_OF_MEMORY);
 		    memcpy(filelist, &file->prop_attr[5], 2*nfiles);
 		    drvdata->nfiles=nfiles;
 		    drvdata->filelist=filelist;
 	       }
 	  }
      }
-     
-     return r;
+     LOG_FUNC_RETURN(card->ctx, r);
 }
 static int acl_to_ac_nibble(const struct sc_acl_entry *e)
 {
