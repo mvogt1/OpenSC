@@ -45,16 +45,10 @@ static struct sc_card_driver jcop_drv = {
      &jcop_ops,
      NULL, 0, NULL
 };
-#define SELECT_MF 0
-#define SELECT_EFDIR 1
-#define SELECT_APPDF 2
-#define SELECT_EF 3
 
 typedef struct jcop_private_data_s 
 {
      struct sc_file *virtmf;
-
-     int selected;
 
      int has_change_counter;
      size_t change_counter;
@@ -256,41 +250,40 @@ static int jcop_init(struct sc_card *card)
 
 
 
+/*
+ * The applet is selected by AID in init and must stay in its DF:
+ * a real SELECT 3F00 leaves it (no FCI, MSE then fails with 6A81),
+ * and the application DF 5015 cannot be selected by FID. So 3F00
+ * and 5015 are stripped from paths and answered by a virtual MF.
+ * The applet has no EF.DIR.
+ */
 static int jcop4_select_file(struct sc_card *card, const struct sc_path *in_path,
 		struct sc_file **file_out)
 {
 	struct sc_path path = *in_path;
-     jcop_private_data_t *drvdata=DRVDATA(card);
 
 	LOG_FUNC_CALLED(card->ctx);
-	if (path.aid.len == sizeof jcop_aid && 0 == memcmp(path.aid.value, jcop_aid, sizeof jcop_aid)) {
+
+	if (path.aid.len == sizeof jcop_aid && memcmp(path.aid.value, jcop_aid, sizeof jcop_aid) == 0)
 		path.aid.len = 0;
-          drvdata->selected = SELECT_APPDF;
+
+	if (path.type == SC_PATH_TYPE_PATH || path.type == SC_PATH_TYPE_FILE_ID) {
+		if (path.len >= 2 && memcmp(path.value, "\x3F\x00", 2) == 0) {
+			memmove(path.value, path.value + 2, path.len - 2);
+			path.len -= 2;
+		}
+		if (path.type == SC_PATH_TYPE_PATH && path.len >= 2 &&
+				memcmp(path.value, "\x50\x15", 2) == 0) {
+			memmove(path.value, path.value + 2, path.len - 2);
+			path.len -= 2;
+		}
+		if (path.len >= 2 && memcmp(path.value, "\x2F\x00", 2) == 0)
+			LOG_FUNC_RETURN(card->ctx, SC_ERROR_FILE_NOT_FOUND);
+		if (path.len == 0) {
+			sc_file_dup(file_out, DRVDATA(card)->virtmf);
+			LOG_FUNC_RETURN(card->ctx, SC_SUCCESS);
+		}
 	}
-     if (path.type == SC_PATH_TYPE_PATH && 
-          (path.len >= 4 && (0 == memcmp(path.value, "\x3F\x00\x2F\x00", 4) ) ) ) {
-		memmove(path.value, path.value + 4, path.len - 4);
-		path.len -= 4;
-          drvdata->selected = SELECT_EFDIR;
-	}
-     if (path.type == SC_PATH_TYPE_PATH && 
-          (path.len >= 4 && (0 == memcmp(path.value, "\x3F\x00\x50\x15", 4) ) ) ) {
-		memmove(path.value, path.value + 4, path.len - 4);
-		path.len -= 4;
-          drvdata->selected = SELECT_APPDF;
-	}
-	if (path.type == SC_PATH_TYPE_PATH && 
-          (path.len >= 2 && (0 == memcmp(path.value, "\x3F\x00", 2) ) ) ) {
-		memmove(path.value, path.value + 2, path.len - 2);
-		path.len -= 2;
-          drvdata->selected=SELECT_MF;
-	}
-	if (path.type == SC_PATH_TYPE_PATH && path.len == 0) {
-		/* Selection of MF was requested */
-		sc_file_dup(file_out, drvdata->virtmf);
-		LOG_FUNC_RETURN(card->ctx, SC_SUCCESS);
-	}
-     drvdata->selected=SELECT_EF;
 	LOG_FUNC_RETURN(card->ctx, iso_ops->select_file(card, &path, file_out));
 }
 
@@ -411,16 +404,7 @@ static int jcop4_set_security_env(sc_card_t *card,
      struct sc_security_env env_tmp=*env_in;
      struct sc_security_env* env=&env_tmp;
 
-	jcop_private_data_t *drvdata = DRVDATA(card);
-
-	
-
 	LOG_FUNC_CALLED(ctx);
-
-	if (drvdata->selected == SELECT_MF || drvdata->selected == SELECT_EFDIR) {
-          sc_log(card->ctx, "ERROR: MSE not possible while virtual MF or EF.DIR is selected\n");
-          LOG_FUNC_RETURN(card->ctx, SC_ERROR_NOT_SUPPORTED);
-	}
 
      if (!(env->flags & flags_required)) {
           sc_log(card->ctx, "ERROR: MSE needs ALG_PRESENT and KEY_REF_PRESENT\n");
