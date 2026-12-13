@@ -40,7 +40,7 @@
 
 static struct sc_card_operations jcop_ops;
 static struct sc_card_driver jcop_drv = {
-     "JCOP cards with BlueZ PKCS#15 applet",
+     "ePKI cPKCS-15 Applet",
      "jcop",
      &jcop_ops,
      NULL, 0, NULL
@@ -89,7 +89,8 @@ static int jcop_finish(struct sc_card *card)
 }
 
 static const unsigned char jcop_aid[] = {
-		0xA0, 0x00, 0x00, 0x00, 0x63, 0x50, 0x4B, 0x43, 0x53, 0x2D, 0x31, 0x35 };
+          /*                     0x63,0x50,0x4B,0x43,0x53,0x2D,0x31,0x35 */
+		0xA0, 0x00, 0x00, 0x00, 'c', 'P', 'K', 'C', 'S', '-', '1', '5' };
 
 
 static const struct sc_card_operations *iso_ops = NULL;
@@ -250,15 +251,17 @@ static int jcop_init(struct sc_card *card)
 
      /* State that we have an RNG */
      card->caps |= SC_CARD_CAP_RNG;
-     // Javacard support extended APDU
+
+     /* ePKI supports extended APDU, but caps it at 256/256 bytes, which means
+      * no roundtrip time gain, with bigger single APDUs.
+      * As a result using APDU_EXT or not shows no performance differences. */
      card->caps |= SC_CARD_CAP_APDU_EXT;
 
-     //card->max_send_size = 255;
-	//card->max_recv_size = 256;
+     //card->max_send_size = 256;
+     //card->max_recv_size = 256;
 
      jcop4_read_change_counter(card);
 
-     //exit(0);
      LOG_FUNC_RETURN(card->ctx, SC_SUCCESS);
 }
 
