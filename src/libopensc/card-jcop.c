@@ -235,19 +235,15 @@ static int jcop_init(struct sc_card *card)
           card->name = drvdata->name;
      }
 
-     /* card supports host-side padding, but not raw rsa */
-     //flags = SC_ALGORITHM_RSA_PAD_PKCS1;
+     /* the card does raw RSA only, padding is done on the host */
      flags = SC_ALGORITHM_RSA_PAD_NONE;
      flags |= SC_ALGORITHM_RSA_HASH_NONE;
-     //flags |= SC_ALGORITHM_RSA_HASH_SHA1;
-     //flags |= SC_ALGORITHM_RSA_HASH_MD5;
-     /* only supports keygen with 3 and F-4  exponents */
      flags |= SC_ALGORITHM_ONBOARD_KEY_GEN;
      _sc_card_add_rsa_alg(card, 512, flags, 0);
      _sc_card_add_rsa_alg(card, 768, flags, 0);
      _sc_card_add_rsa_alg(card, 1024, flags, 0);
      _sc_card_add_rsa_alg(card, 2048, flags, 0);
-     _sc_card_add_rsa_alg(card, 4096, flags, 0);
+     /* 4096 needs decipher with 512 byte responses, not supported yet */
 
      /* State that we have an RNG */
      card->caps |= SC_CARD_CAP_RNG;
