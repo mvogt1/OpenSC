@@ -20,14 +20,6 @@
  * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
-
-/**
-  * A copy of the manual can be found here (Rev 2.01, 30/06/2003):
-  * 
-  * [1] https://public.dhe.ibm.com/software/pervasive/info/BlueZ-PKCS15.pdf
-  * 
-  */
-
 #ifdef HAVE_CONFIG_H
 #include "config.h"
 #endif
@@ -192,13 +184,13 @@ static int jcop_init(struct sc_card *card)
 
      drvdata=malloc(sizeof(jcop_private_data_t));
      if (!drvdata)
-	  return SC_ERROR_OUT_OF_MEMORY;
+          LOG_FUNC_RETURN(card->ctx, SC_ERROR_OUT_OF_MEMORY);
      memset(drvdata, 0, sizeof(jcop_private_data_t));
 
      drvdata->virtmf=jcop_new_mf();
      if (!drvdata->virtmf) {
           free(drvdata);
-          return SC_ERROR_OUT_OF_MEMORY;
+          LOG_FUNC_RETURN(card->ctx, SC_ERROR_OUT_OF_MEMORY);
      }
      
      
@@ -297,23 +289,6 @@ static int jcop_process_fci(struct sc_card *card, struct sc_file *file,
      int r;
 
      LOG_FUNC_CALLED(card->ctx);
-
-     /* The old BlueZ Driver had a note about a bogus length for EF FCI's:
-        The FCI for EF's includes a bogus length for the overall structure!
-        (and rewrote buflen 19 to 24)
-
-        Example ePKI 0x5032 with buflen 19:
-        00000000  80 02 00 d1 82 01 01 83  02 50 32 86 06 00 04 ff  |.........P2.....|
-        00000010  ff ff ff 7f 00 00                                 |......|
-
-        Example ePKI 0x540B with buflen 19:
-        00000000  80 02 05 16 82 01 01 83  02 54 0b 86 06 00 03 03  |.........T......|
-        00000010  ff ff 03 7f 00 00                                 |......|
-
-        => no need to overwrite the buflen.
-     */
-     //sc_log_hex(card->ctx, "  Process FCI buf:", buf, buflen);
-
 
      r=iso_ops->process_fci(card, file, buf, buflen);
      
@@ -524,12 +499,14 @@ jcop_read_record(struct sc_card *card, unsigned int rec_nr, unsigned int idx,
 	const struct sc_card_operations *iso_ops = iso_drv->ops;
 	int r;
 
+	LOG_FUNC_CALLED(card->ctx);
+
 	/* For idx != 0 applet returns (SW1 SW2 == 6A 81) "Function not supported"
 	 * Note: The iso7816 implementation can be used and would work fine.
 	 * But to avoid an extra APDU roundtrip return "No card support" without calling iso7816.
 	 * The error code "No card support" is needed by the caller to advance the rec_nr counter */
 	if (idx != 0)
-		return SC_ERROR_NO_CARD_SUPPORT;
+		LOG_FUNC_RETURN(card->ctx, SC_ERROR_NO_CARD_SUPPORT);
 
 	/* incrementing the rec_nr will stop if this returns Record not found (-1202) */
 	r = iso_ops->read_record(card, rec_nr, 0, buf, count, flags);
