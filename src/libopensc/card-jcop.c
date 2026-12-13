@@ -306,7 +306,7 @@ static int jcop_process_fci(struct sc_card *card, struct sc_file *file,
      
      if (r < 0)
 	  return r;
-     /* the size (tag 80) of a record file does not cover all records */
+     /* the ASN tag 0x80 (file size) of a record file does not cover all records */
      if ((file->ef_structure == SC_FILE_EF_LINEAR_VARIABLE ||
 		     file->ef_structure == SC_FILE_EF_LINEAR_VARIABLE_TLV) &&
 		     file->record_length && file->record_count)
@@ -816,53 +816,21 @@ static int
 jcop_read_record(struct sc_card *card, unsigned int rec_nr, unsigned int idx,
 		u8 *buf, size_t count, unsigned long flags)
 {
-	struct sc_apdu apdu;
-	u8 rbuf[256];
+	struct sc_card_driver *iso_drv = sc_get_iso7816_driver();
+	const struct sc_card_operations *iso_ops = iso_drv->ops;
 	int r;
 
+	/* For idx != 0 applet returns (SW1 SW2 == 6A 81) "Function not supported"
+	 * Note: The iso7816 implementation can be used and would work fine.
+	 * But to avoid an extra APDU roundtrip return "No card support" without calling iso7816.
+	 * The error code "No card support" is needed by the caller to advance the rec_nr counter */
+	if (idx != 0)
+		return SC_ERROR_NO_CARD_SUPPORT;
 
-	if (rec_nr > 0xFF)
-		LOG_FUNC_RETURN(card->ctx, SC_ERROR_INVALID_ARGUMENTS);
-	//printf("JCOP rec_nr:%d idx:%d\n",rec_nr,idx);
-	//	exit(1);
-	if (idx == 0) {
-		/* the applet rejects Le unless it is 00 or the record length */
-		sc_format_apdu(card, &apdu, SC_APDU_CASE_2, 0xB2, rec_nr, 0);
-		apdu.le = sizeof rbuf;
-		apdu.resplen = sizeof rbuf;
-		apdu.resp = rbuf;
-	} else {
-   	  // B3 ist not supported (SW1 SW2 == 6A 81)  "Function not supported"
-          return SC_ERROR_FILE_END_REACHED;
-	}
-	apdu.p2 = (flags & SC_RECORD_EF_ID_MASK) << 3;
-	if (flags & SC_RECORD_BY_REC_NR)
-		apdu.p2 |= 0x04;
-
-	iso7816_fixup_transceive_length(card, &apdu);
-	r = sc_transmit_apdu(card, &apdu);
-	LOG_TEST_GOTO_ERR(card->ctx, r, "APDU transmit failed");
-	r = sc_check_sw(card, apdu.sw1, apdu.sw2);
-	LOG_TEST_GOTO_ERR(card->ctx, r, "Card returned error");
-
-	if (idx == 0) {
-	  if (apdu.resplen > count) {
-	       r = SC_ERROR_BUFFER_TOO_SMALL;
-	       LOG_TEST_GOTO_ERR(card->ctx, r, "Record too long");
-	  }
-	  memcpy(buf, rbuf, apdu.resplen);
-	  r = (int)apdu.resplen;
-	} else {
-          r=SC_ERROR_INTERNAL;
-        }
-
-
-err:
+	/* incrementing the rec_nr will stop if this returns Record not found (-1202) */
+	r = iso_ops->read_record(card, rec_nr, 0, buf, count, flags);
 	LOG_FUNC_RETURN(card->ctx, r);
 }
-
-
-
 
 static struct sc_card_driver * sc_get_driver(void)
 {
