@@ -66,6 +66,8 @@ typedef struct jcop_private_data_s
 
      int has_change_counter;
      size_t change_counter;
+
+     char name[64];   /* card->name points here: "<JavaCard> ePKI <major>.<minor>" */
 } jcop_private_data_t ;
 #define DRVDATA(card)   ((jcop_private_data_t *) ((card)->drv_data))
 
@@ -77,6 +79,8 @@ static int jcop_finish(struct sc_card *card)
 	  sc_file_free(drvdata->virtmf);
 	  
 
+	  if (card->name == drvdata->name)
+	       card->name = NULL;
 	  free(drvdata);
 	  card->drv_data=NULL;
      }
@@ -91,22 +95,57 @@ static const unsigned char jcop_aid[] = {
 static const struct sc_card_operations *iso_ops = NULL;
 
 static const struct sc_atr_table jcop_atrs[] = {
-     { "3B:F9:96:00:00:80:31:FE:45:53:43:45:37:20:00:00:20:20:27", NULL, "jcop 4.x", SC_CARD_TYPE_JCOP_V4_7, 0, NULL },
+     { "3B:F9:96:00:00:80:31:FE:45:53:43:45:37:20:00:00:20:20:27", NULL, "SmartCafe Expert 7", SC_CARD_TYPE_JCOP_V4_7, 0, NULL },
      { NULL, NULL, NULL, 0, 0, NULL }
 };
 
 
+/*
+ * ATR and AID are shared with other cPKCS-15 applets (e.g. IBM BlueZ).
+ * The ePKI applet answers the proprietary GET DATA 80 CA 01 82 with 2 bytes.
+ * Refuse the applet if the version is below 2.130.
+ */
+static int jcop_is_epki(struct sc_card *card,u8* buf,size_t buflen)
+{
+     sc_apdu_t apdu;
+     int rv;
+
+     sc_format_apdu(card, &apdu, SC_APDU_CASE_2_SHORT, 0xca, 0x01, 0x82);
+     apdu.cla = 0x80;
+     apdu.resp = buf;
+     apdu.resplen = buflen;
+     apdu.le = buflen;
+     rv = sc_transmit_apdu(card, &apdu);
+     if (rv != SC_SUCCESS)
+          return 0;
+     if (apdu.sw1 != 0x90 || apdu.sw2 != 0x00 || apdu.resplen != 2)
+          return 0;
+     /* refuse version below 2.130 */
+     if (buf[0] < 0x02 || (buf[0] == 0x02 && buf[1] < 0x82)) {
+          sc_log(card->ctx, "ePKI GET DATA : %u.%u < 2.130 (too old)", buf[0], buf[1]);
+          return 0;
+     }
+     sc_log(card->ctx, "ePKI GET DATA : %u.%u >= 2.130 (ok)", buf[0], buf[1]);
+     return apdu.resplen;
+}
+
 static int jcop_match_card(struct sc_card *card)
 {
-     int rv,i;
+     int rv, idx;
+     u8 rbuf[2]; /* will hold version major.minor*/
+     /* static ATR check first: no APDU for unrelated cards */
+     idx = _sc_match_atr(card, jcop_atrs, &card->type);
+     if (idx < 0)
+          return 0;
      rv = iso7816_select_aid(card, jcop_aid, sizeof(jcop_aid), NULL, NULL);
      if (rv != SC_SUCCESS)
           return 0;
-     rv = _sc_match_atr(card, jcop_atrs, &card->type);
-     if (rv < 0)
+     rv = jcop_is_epki(card,rbuf,sizeof(rbuf));
+     if (!rv)
           return 0;
-     card->name = jcop_atrs[0].name;
-     fprintf(stderr, "JCOP4 OK\n");
+     /* static name for now; jcop_init() replaces it with "<JavaCard> ePKI <version>" */
+     card->name = jcop_atrs[idx].name;
+     fprintf(stderr, "ePKI OK\n");
      return 1; 
 }
 
@@ -178,6 +217,22 @@ static int jcop_init(struct sc_card *card)
      
      card->drv_data = drvdata;
      card->cla = 0x00;
+
+     /* Name: JavaCard from the ATR table plus ePKI applet version.
+      * Built here, not in match_card(): OpenSC resets the card after a failed match
+      * and calls finish() only after a successful init(). */
+     {
+          u8 ver[2];
+          int idx = _sc_match_atr(card, jcop_atrs, NULL);
+          const char *javacard = idx >= 0 ? jcop_atrs[idx].name : "JavaCard";
+
+          if (jcop_is_epki(card, ver, sizeof(ver)))
+               snprintf(drvdata->name, sizeof(drvdata->name), "%s ePKI %u.%u",
+                        javacard, ver[0], ver[1]);
+          else
+               snprintf(drvdata->name, sizeof(drvdata->name), "%s ePKI", javacard);
+          card->name = drvdata->name;
+     }
 
      /* card supports host-side padding, but not raw rsa */
      //flags = SC_ALGORITHM_RSA_PAD_PKCS1;
