@@ -396,125 +396,6 @@ static void jcop4_sec_attr_to_acl(struct sc_file *file)
 	}
 }
 
-static int acl_to_ac_nibble(const struct sc_acl_entry *e)
-{
-        if (e == NULL)
-                return -1;
-        if (e->next != NULL)    /* FIXME */
-                return -1;
-        switch (e->method) {
-        case SC_AC_NONE:
-                return 0x00;
-        case SC_AC_NEVER:
-                return 0x01;
-        case SC_AC_CHV:
-                switch (e->key_ref) {
-                case 1:
-                        return 0x02;
-                case 2:
-                        return 0x03;
-                case 3:
-                        return 0x04;
-                }
-                return -1;
-        case SC_AC_AUT:
-                return 0x05;
-        case SC_AC_PRO:
-                return 0x06;
-        }
-        return -1;
-}
-
-
-static int jcop_create_file(struct sc_card *card, struct sc_file *file) {
-     jcop_private_data_t *drvdata=DRVDATA(card);
-     unsigned char sec_attr_data[3];
-     int ops[6];
-     int i, r;
-     struct sc_card_driver *iso_drv = sc_get_iso7816_driver();
-     const struct sc_card_operations *iso_ops = iso_drv->ops;
-     
-     if (drvdata->selected == SELECT_MF || drvdata->selected == SELECT_EFDIR )
-	  return sc_check_sw(card, 0x69, 0x82);
-     
-     /* Can't create DFs */
-     if (file->type != SC_FILE_TYPE_WORKING_EF)
-	  return sc_check_sw(card, 0x6A, 0x80);
-     
-     ops[0] = SC_AC_OP_READ;      /* read */
-     ops[1] = SC_AC_OP_UPDATE;    /* modify */
-     ops[2] = SC_AC_OP_CRYPTO;    /* sign */
-     ops[3] = -1;                 /* encipher */
-     ops[4] = SC_AC_OP_CRYPTO;    /* decipher */
-     ops[5] = SC_AC_OP_ERASE;     /* delete */
-     memset(sec_attr_data, 0, 3);
-     for (i = 0; i < 6; i++) {
-	  const struct sc_acl_entry *entry;
-	  if (ops[i] == -1) {
-	       sec_attr_data[i/2] |= 1 << ((i % 2) ? 0 : 4);
-	       continue;
-	  }
-	  
-	  entry = sc_file_get_acl_entry(file, ops[i]);
-	  r = acl_to_ac_nibble(entry);
-	  sec_attr_data[i/2] |= r << ((i % 2) ? 0 : 4);
-     }
-
-     sc_file_set_sec_attr(file, sec_attr_data, 3);
-     
-     r=iso_ops->create_file(card, file);
-     if (r > 0)
-          drvdata->selected=SELECT_EF;
-     return r;
-}
-
-
-
-/* We need to trap these functions so that proper errors can be returned
-   when one of the virtual files is selected */
-static int jcop_write_binary(struct sc_card *card,
-			unsigned int idx, const u8 *buf,
-			size_t count, unsigned long flags) {
-     jcop_private_data_t *drvdata=DRVDATA(card);
-     struct sc_card_driver *iso_drv = sc_get_iso7816_driver();
-     const struct sc_card_operations *iso_ops = iso_drv->ops;
-
-     if (drvdata->selected == SELECT_MF)
-	       return sc_check_sw(card, 0x6A, 0x86);
-     if (drvdata->selected == SELECT_EFDIR)
-	       return sc_check_sw(card, 0x69, 0x82);
-
-     return iso_ops->write_binary(card, idx, buf, count, flags);
-}
-
-
-static int jcop_update_binary(struct sc_card *card,
-			 unsigned int idx, const u8 *buf,
-			 size_t count, unsigned long flags) {
-     
-     jcop_private_data_t *drvdata=DRVDATA(card);
-     struct sc_card_driver *iso_drv = sc_get_iso7816_driver();
-     const struct sc_card_operations *iso_ops = iso_drv->ops;
-     if (drvdata->selected == SELECT_MF)
-	       return sc_check_sw(card, 0x69, 0x86);
-     if (drvdata->selected == SELECT_EFDIR)
-	       return sc_check_sw(card, 0x69, 0x82);
-
-     return iso_ops->update_binary(card, idx, buf, count, flags);
-}
-
-static int jcop_delete_file(struct sc_card *card, const struct sc_path *path) {
-     jcop_private_data_t *drvdata=DRVDATA(card);
-     struct sc_card_driver *iso_drv = sc_get_iso7816_driver();
-     const struct sc_card_operations *iso_ops = iso_drv->ops;
-
-     if (drvdata->selected == SELECT_MF || drvdata->selected == SELECT_EFDIR )
-          return sc_check_sw(card, 0x69, 0x82);
-
-     return iso_ops->delete_file(card, path);
-}
-
-
 static int jcop4_set_security_env(sc_card_t *card,
                                     const sc_security_env_t *env_in,
                                     int se_num)
@@ -683,11 +564,12 @@ static struct sc_card_driver * sc_get_driver(void)
      jcop_ops.init = jcop_init;
      jcop_ops.finish = jcop_finish;
      jcop_ops.read_record = jcop_read_record;
-     jcop_ops.write_binary = jcop_write_binary;
-     jcop_ops.update_binary = jcop_update_binary;
      jcop_ops.select_file = jcop4_select_file;
-     jcop_ops.create_file = jcop_create_file;
-     jcop_ops.delete_file = jcop_delete_file;
+     /* read only, writing is not supported yet */
+     jcop_ops.write_binary = NULL;
+     jcop_ops.update_binary = NULL;
+     jcop_ops.create_file = NULL;
+     jcop_ops.delete_file = NULL;
      jcop_ops.set_security_env = jcop4_set_security_env;
      jcop_ops.compute_signature = jcop4_compute_signature;
      jcop_ops.decipher = jcop4_decipher;
