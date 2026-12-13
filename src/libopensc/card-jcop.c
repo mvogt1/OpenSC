@@ -318,35 +318,7 @@ static int jcop4_select_file(struct sc_card *card, const struct sc_path *in_path
 	LOG_FUNC_RETURN(card->ctx, iso_ops->select_file(card, &path, file_out));
 }
 
-static int sa_to_acl(struct sc_file *file, unsigned int operation, 
-		     int nibble) {
-     switch (nibble & 0x7) {
-     case 0:
-	  sc_file_add_acl_entry(file, operation, SC_AC_NONE, SC_AC_KEY_REF_NONE);
-	  break;
-     case 1:
-	  sc_file_add_acl_entry(file, operation, SC_AC_NEVER, SC_AC_KEY_REF_NONE);
-	  break;
-     case 2:
-	  sc_file_add_acl_entry(file, operation, SC_AC_CHV, 1);
-	  break;
-     case 3:
-	  sc_file_add_acl_entry(file, operation, SC_AC_CHV, 2);
-	  break;
-     case 4:
-	  sc_file_add_acl_entry(file, operation, SC_AC_CHV, 3);
-	  break;
-     case 5:
-	  sc_file_add_acl_entry(file, operation, SC_AC_AUT, SC_AC_KEY_REF_NONE);
-	  break;
-     case 6:
-	  sc_file_add_acl_entry(file, operation, SC_AC_PRO, SC_AC_KEY_REF_NONE);
-	  break;
-     default:
-	  sc_file_add_acl_entry(file, operation, SC_AC_UNKNOWN, SC_AC_KEY_REF_NONE);
-     }
-     return 0;
-}
+static void jcop4_sec_attr_to_acl(struct sc_file *file);
 
 
 static int jcop_process_fci(struct sc_card *card, struct sc_file *file,
@@ -354,7 +326,6 @@ static int jcop_process_fci(struct sc_card *card, struct sc_file *file,
      jcop_private_data_t *drvdata=DRVDATA(card);
      struct sc_card_driver *iso_drv = sc_get_iso7816_driver();
      const struct sc_card_operations *iso_ops = iso_drv->ops;
-     u8 *sa;
      int r;
 
      LOG_FUNC_CALLED(card->ctx);
@@ -392,31 +363,10 @@ static int jcop_process_fci(struct sc_card *card, struct sc_file *file,
 	       free(drvdata->filelist);
 	       drvdata->filelist=0;
 	  }
-	  if(file->sec_attr_len >=3) {
-	       /* The security attribute bytes are divided into nibbles and are
-		  as follows:
-		  READ | MODIFY || SIGN | ENCIPHER || DECIPHER | DELETE 
-	       */
-	       sa=file->sec_attr;
-	       sa_to_acl(file, SC_AC_OP_READ, sa[0] >> 4);
-	       sa_to_acl(file, SC_AC_OP_UPDATE, sa[0] & 0xf);
-	       /* Files may be locked by anyone who can MODIFY. */
-	       /* opensc seems to think LOCK ACs are only on DFs */
-	       /* sa_to_acl(file, SC_AC_OP_LOCK, sa[0] & 0xf); */
-	       /* there are seperate SIGN, ENCIPHER, and DECIPHER ACs.
-		  I use SIGN for SC_AC_OP_CRYPTO unless it is NEVER, in 
-		  which case I use DECIPHER */
-	       if ((sa[1] & 0xf0) == 0x10)
-		    sa_to_acl(file, SC_AC_OP_CRYPTO, sa[1] >> 4);
-	       else
-		    sa_to_acl(file, SC_AC_OP_CRYPTO, sa[2] >> 4);
-	       sa_to_acl(file, SC_AC_OP_ERASE, sa[2] & 0xf);
-	  }
+	  jcop4_sec_attr_to_acl(file);
      } else {
-	  /* No AC information is reported for the AppDF */
+	  /* The DF security attributes (8 bytes) are not decoded yet */
 	  sc_file_add_acl_entry(file, SC_AC_OP_SELECT, SC_AC_NONE, 0);
-	  sc_file_add_acl_entry(file, SC_AC_OP_CREATE, SC_AC_CHV, 3);
-	  sc_file_add_acl_entry(file, SC_AC_OP_DELETE, SC_AC_NONE, 0);
 	  sc_file_add_acl_entry(file, SC_AC_OP_LIST_FILES, SC_AC_NONE, 0);
 	  if (drvdata->nfiles) {
 	       drvdata->nfiles=0;
@@ -446,6 +396,61 @@ static int jcop_process_fci(struct sc_card *card, struct sc_file *file,
      }
      LOG_FUNC_RETURN(card->ctx, r);
 }
+
+/*
+ * The security attributes (tag 86) hold one byte per operation:
+ * 00 = always, FF = never, otherwise the PKCS#15 authId of the PIN.
+ * The applet uses authId 03 for the User PIN (reference 1) and
+ * authId 04 for the SO PIN (reference 2).
+ */
+static const struct {
+	u8 auth_id;
+	int pin_ref;
+} jcop4_pins[] = {
+	{ 0x03, 1 },
+	{ 0x04, 2 },
+};
+
+/* EF security attribute bytes, unknown positions are -1 */
+static const int jcop4_ef_ops[] = {
+	SC_AC_OP_READ, SC_AC_OP_UPDATE, SC_AC_OP_WRITE, -1, -1, SC_AC_OP_DELETE
+};
+
+static void jcop4_add_acl(struct sc_file *file, unsigned int op, u8 auth_id)
+{
+	size_t i;
+
+	if (auth_id == 0x00) {
+		sc_file_add_acl_entry(file, op, SC_AC_NONE, SC_AC_KEY_REF_NONE);
+		return;
+	}
+	if (auth_id == 0xFF) {
+		sc_file_add_acl_entry(file, op, SC_AC_NEVER, SC_AC_KEY_REF_NONE);
+		return;
+	}
+	for (i = 0; i < sizeof(jcop4_pins) / sizeof(jcop4_pins[0]); i++) {
+		if (jcop4_pins[i].auth_id == auth_id) {
+			sc_file_add_acl_entry(file, op, SC_AC_CHV, jcop4_pins[i].pin_ref);
+			return;
+		}
+	}
+	sc_file_add_acl_entry(file, op, SC_AC_UNKNOWN, SC_AC_KEY_REF_NONE);
+}
+
+/* map the security attributes (tag 86) of an EF to ACLs */
+static void jcop4_sec_attr_to_acl(struct sc_file *file)
+{
+	size_t i;
+
+	if (file->type == SC_FILE_TYPE_DF ||
+			file->sec_attr_len != sizeof(jcop4_ef_ops) / sizeof(jcop4_ef_ops[0]))
+		return;
+	for (i = 0; i < file->sec_attr_len; i++) {
+		if (jcop4_ef_ops[i] >= 0)
+			jcop4_add_acl(file, jcop4_ef_ops[i], file->sec_attr[i]);
+	}
+}
+
 static int acl_to_ac_nibble(const struct sc_acl_entry *e)
 {
         if (e == NULL)
