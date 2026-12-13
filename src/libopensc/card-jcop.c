@@ -55,8 +55,6 @@ typedef struct jcop_private_data_s
      struct sc_file *virtmf;
 
      int selected;
-     size_t nfiles;
-     u8 *filelist;
 
      int has_change_counter;
      size_t change_counter;
@@ -301,7 +299,6 @@ static void jcop4_sec_attr_to_acl(struct sc_file *file);
 
 static int jcop_process_fci(struct sc_card *card, struct sc_file *file,
 			    const u8 *buf, size_t buflen) {
-     jcop_private_data_t *drvdata=DRVDATA(card);
      struct sc_card_driver *iso_drv = sc_get_iso7816_driver();
      const struct sc_card_operations *iso_ops = iso_drv->ops;
      int r;
@@ -336,41 +333,11 @@ static int jcop_process_fci(struct sc_card *card, struct sc_file *file,
 		     file->record_length && file->record_count)
 	  file->size = file->record_length * file->record_count;
      if (file->type != SC_FILE_TYPE_DF) {
-	  if (drvdata->nfiles) {
-	       drvdata->nfiles=-1;
-	       free(drvdata->filelist);
-	       drvdata->filelist=0;
-	  }
 	  jcop4_sec_attr_to_acl(file);
      } else {
 	  /* The DF security attributes (8 bytes) are not decoded yet */
 	  sc_file_add_acl_entry(file, SC_AC_OP_SELECT, SC_AC_NONE, 0);
 	  sc_file_add_acl_entry(file, SC_AC_OP_LIST_FILES, SC_AC_NONE, 0);
-	  if (drvdata->nfiles) {
-	       drvdata->nfiles=0;
-	       free(drvdata->filelist);
-	       drvdata->filelist=0;
-	  }    
-	  /* the format of the poprietary attributes is:
-	     4 bytes     unique id
-	     1 byte      # files in DF
-	     2 bytes     1st File ID
-	     2 bytes     2nd File ID
-	     ...
-	  */
-	  if (file->prop_attr_len > 4) {
-	       int nfiles;
-	       u8 *filelist;
-	       nfiles=file->prop_attr[4];
-	       if (nfiles) {
-		    filelist=malloc(2*nfiles);
-		    if (!filelist)
-                LOG_FUNC_RETURN(card->ctx, SC_ERROR_OUT_OF_MEMORY);
-		    memcpy(filelist, &file->prop_attr[5], 2*nfiles);
-		    drvdata->nfiles=nfiles;
-		    drvdata->filelist=filelist;
-	       }
-	  }
      }
      LOG_FUNC_RETURN(card->ctx, r);
 }
