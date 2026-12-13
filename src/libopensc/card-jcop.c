@@ -495,90 +495,56 @@ static int jcop4_set_security_env(sc_card_t *card,
                                     const sc_security_env_t *env_in,
                                     int se_num)
 {
+     assert(card != NULL && env_in != NULL);
+
+     struct sc_context* ctx = card->ctx;
 	struct sc_card_driver *iso_drv = sc_get_iso7816_driver();
      const struct sc_card_operations *iso_ops = iso_drv->ops;
-
-     struct sc_apdu apdu;
-	u8 sbuf[SC_MAX_APDU_BUFFER_SIZE];
-	u8 *p;
-	int r;
-	struct sc_context *ctx = card->ctx;
-     // make copy of env, becaue we change it for SC_SEC_ENV_ALG_REF_PRESENT
+     const unsigned long flags_required = SC_SEC_ENV_ALG_PRESENT | SC_SEC_ENV_KEY_REF_PRESENT;
+     int r;
+     // make copy of env, because we change it for SC_SEC_ENV_ALG_REF_PRESENT
      struct sc_security_env env_tmp=*env_in;
      struct sc_security_env* env=&env_tmp;
 
 	jcop_private_data_t *drvdata = DRVDATA(card);
 
-	assert(card != NULL && env != NULL);
+	
 
 	LOG_FUNC_CALLED(ctx);
-	//printf("jcop_set_security_env\n");
-	// exit(1);
-     //r=myeid_set_security_env(card,env,se_num);
-     //return r;
-     drvdata->key_ref=-1;
-     if (env->flags & SC_SEC_ENV_KEY_REF_PRESENT && env->operation != SC_SEC_OPERATION_UNWRAP &&
-			env->operation != SC_SEC_OPERATION_WRAP &&
-			env->operation != SC_SEC_OPERATION_ENCRYPT_SYM &&
-			env->operation != SC_SEC_OPERATION_DECRYPT_SYM) {
-          drvdata->key_ref=env->key_ref[0] & 0xFF;
-		//printf("Storing key id:%d 0x%x\n",drvdata->key_ref,drvdata->key_ref);
+
+	if (drvdata->selected == SELECT_MF || drvdata->selected == SELECT_EFDIR) {
+		drvdata->invalid_senv = 1;
+          sc_log(card->ctx, "ERROR: MSE not possible while virtual MF or EF.DIR is selected\n");
+          LOG_FUNC_RETURN(card->ctx, SC_ERROR_NOT_SUPPORTED);
 	}
 
-     if (env->flags & SC_SEC_ENV_ALG_PRESENT) {
-          if (env->algorithm != SC_ALGORITHM_RSA) {
-               sc_log(card->ctx, "ERROR: Only RSA algorithm supported.\n");
-               return SC_ERROR_NOT_SUPPORTED;
-          }
-          env->flags |= SC_SEC_ENV_ALG_REF_PRESENT;
-          env->algorithm_ref=0x0;
-          if (env->algorithm_flags & SC_ALGORITHM_RSA_HASH_SHA1)
-               env->algorithm_ref |= 0x10;
-          if (env->algorithm_flags & SC_ALGORITHM_RSA_HASH_MD5)
-               env->algorithm_ref |= 0x20;
-     }
-     if (env->flags & SC_SEC_ENV_FILE_REF_PRESENT) {
-          // remove it
-          
-          env->flags ^= SC_SEC_ENV_FILE_REF_PRESENT;
+     drvdata->key_ref=-1;
+
+     if (!(env->flags & flags_required)) {
+          sc_log(card->ctx, "ERROR: MSE needs ALG_PRESENT and KEY_REF_PRESENT\n");
+          LOG_FUNC_RETURN(card->ctx, SC_ERROR_NOT_SUPPORTED );
      }
 
-     
+     if (env->algorithm != SC_ALGORITHM_RSA) {
+          sc_log(card->ctx, "ERROR: Only RSA algorithm supported.\n");
+          LOG_FUNC_RETURN(card->ctx, SC_ERROR_NOT_SUPPORTED );
+     }
+
+     /* This writes { 0x80, 0x01, 0x<algorithm_ref> } in iso7816. */
+     env->flags |= SC_SEC_ENV_ALG_REF_PRESENT;
+
+     /* remove SC_SEC_ENV_FILE_REF_PRESENT
+      * The applet expect at least {0x80 0x01 0x<algorithm_ref> 0x84 0x<key_ref_len> 0x<key_ref>}
+      * But sending additionall 0x81 "file_ref_present", will not result in an error. 
+      * Therefore removing this flag is not necessary and the iso7816 implementation can be used. */
+     //env->flags ^= SC_SEC_ENV_FILE_REF_PRESENT;
+   
      
      
      drvdata->algorithm=env->algorithm;
      drvdata->algorithm_flags = env->algorithm_flags;
-
-     if (env->algorithm_flags & SC_ALGORITHM_RSA_HASH_SHA1) {
-          printf("SC_ALGORITHM_RSA_HASH_SHA1\n");
-          //tmp.algorithm_ref |= 0x10;
-     }
-          
-     if (env->algorithm_flags & SC_ALGORITHM_RSA_HASH_MD5) {
-          printf("SC_ALGORITHM_RSA_HASH_MD5");
-          //tmp.algorithm_ref |= 0x20;
-     }
-
-
-     if (env->algorithm_flags & SC_ALGORITHM_RSA_PAD_PSS) {
-          printf("SC_ALGORITHM_RSA_PAD_PSS \n");
-     }
-
-     if (env->flags & SC_SEC_ENV_ALG_REF_PRESENT)	{
-          //printf("SC_SEC_ENV_ALG_REF_PRESENT: %ld 0x%lx\n",env->algorithm_ref & 0xFF,env->algorithm_ref & 0xFF);
-          /*
-		*p++ = 0x80;	// algorithm reference 
-		*p++ = 0x01;
-		*p++ = env->algorithm_ref & 0xFF;
-          */
-	}
-     //exit(1);
-     if (drvdata->selected == SELECT_MF ||
-			drvdata->selected == SELECT_EFDIR) {
-		drvdata->invalid_senv = 1;
-          printf("invalid_senv !!!!\n");
-		return 0;
-	}
+     
+   
      r= iso_ops->set_security_env(card,env,se_num);
      if (r == 0) {
          drvdata->invalid_senv = 0; 
