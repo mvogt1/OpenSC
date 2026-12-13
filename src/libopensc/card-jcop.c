@@ -554,42 +554,13 @@ static int jcop4_set_security_env(sc_card_t *card,
 }
 
 static int jcop4_compute_signature(sc_card_t *card,
-				  const u8 * data, size_t datalen,
-				  u8 * out, size_t outlen) {
-
-     int r;
-     struct sc_context *ctx = card->ctx;
-     struct sc_card_driver *iso_drv = sc_get_iso7816_driver();
-     const struct sc_card_operations *iso_ops = iso_drv->ops;
-
-     
-     const u8* tmp_sbuf=data;
-     size_t tmp_sbuf_datalen=datalen;
-
-     assert(card != NULL && data != NULL && out != NULL);
-
-     
-     ctx = card->ctx;
-	LOG_FUNC_CALLED(ctx);
-                   
-     
-     if (tmp_sbuf_datalen >= 256) {
-          //printf("HHHH\n");
-          r=card->ops->decipher(card, data , datalen, out, outlen);
-          return r;
-     }
-		
-
-
-     
-	//printf("CHECK ME exit\n");
-	 //exit(1);
-     //r=card->ops->compute_signature(card, tmp_sbuf, tmp_sbuf_datalen, out, outlen);
-     r = iso_ops->compute_signature(card, tmp_sbuf, tmp_sbuf_datalen, out, outlen);
-     //r = iso_ops->decipher(card,tmp_sbuf, tmp_sbuf_datalen, out, outlen);
-	 //exit(1);
-     return r;
-     }
+				  const u8 *data, size_t datalen,
+				  u8 *out, size_t outlen)
+{
+	LOG_FUNC_CALLED(card->ctx);
+	/* Card only supports raw RSA (PSO DECIPHER); input is already padded to modulus length. */
+	LOG_FUNC_RETURN(card->ctx, card->ops->decipher(card, data, datalen, out, outlen));
+}
 
 /*
   Card does not use a padding indicator byte, so we cannot delegate to iso7816_decipher()
