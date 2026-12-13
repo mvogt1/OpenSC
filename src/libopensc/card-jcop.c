@@ -124,7 +124,6 @@ static int jcop_match_card(struct sc_card *card)
           return 0;
      /* static name for now; jcop_init() replaces it with "<JavaCard> ePKI <version>" */
      card->name = jcop_atrs[idx].name;
-     fprintf(stderr, "ePKI OK\n");
      return 1; 
 }
 
