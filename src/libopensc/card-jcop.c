@@ -49,20 +49,14 @@ static struct sc_card_driver jcop_drv = {
 #define SELECT_EFDIR 1
 #define SELECT_APPDF 2
 #define SELECT_EF 3
-#define SELECT_UNKNOWN 4
 
 typedef struct jcop_private_data_s 
 {
      struct sc_file *virtmf;
 
      int selected;
-     int invalid_senv;
      size_t nfiles;
      u8 *filelist;
-
-     int key_ref;
-     int algorithm_flags;
-     int algorithm;
 
      int has_change_counter;
      size_t change_counter;
@@ -576,12 +570,9 @@ static int jcop4_set_security_env(sc_card_t *card,
 	LOG_FUNC_CALLED(ctx);
 
 	if (drvdata->selected == SELECT_MF || drvdata->selected == SELECT_EFDIR) {
-		drvdata->invalid_senv = 1;
           sc_log(card->ctx, "ERROR: MSE not possible while virtual MF or EF.DIR is selected\n");
           LOG_FUNC_RETURN(card->ctx, SC_ERROR_NOT_SUPPORTED);
 	}
-
-     drvdata->key_ref=-1;
 
      if (!(env->flags & flags_required)) {
           sc_log(card->ctx, "ERROR: MSE needs ALG_PRESENT and KEY_REF_PRESENT\n");
@@ -601,18 +592,9 @@ static int jcop4_set_security_env(sc_card_t *card,
       * But sending additionall 0x81 "file_ref_present", will not result in an error. 
       * Therefore removing this flag is not necessary and the iso7816 implementation can be used. */
      //env->flags ^= SC_SEC_ENV_FILE_REF_PRESENT;
-   
-     
-     
-     drvdata->algorithm=env->algorithm;
-     drvdata->algorithm_flags = env->algorithm_flags;
-     
-   
-     r= iso_ops->set_security_env(card,env,se_num);
-     if (r == 0) {
-         drvdata->invalid_senv = 0; 
-     }
-     return r;
+
+     r = iso_ops->set_security_env(card, env, se_num);
+     LOG_FUNC_RETURN(card->ctx, r);
 
 }
 
@@ -672,22 +654,6 @@ err:
 
 
 
-static int jcop_card_ctl(struct sc_card *card, unsigned long cmd, void *ptr)
-{
-        switch (cmd) {
-          /*
-        case SC_CARDCTL_JCOP_LOCK:
-	     // XXX implement me 
-	     return SC_ERROR_NOT_SUPPORTED;
-        case SC_CARDCTL_JCOP_GENERATE_KEY:
-                return jcop_generate_key(card,
-                                (struct sc_cardctl_jcop_genkey *) ptr);
-          */
-        }
-
-        return SC_ERROR_NOT_SUPPORTED;
-}
-
 static int jcop4_card_ctl(struct sc_card *card, unsigned long cmd, void *ptr)
 {
 
@@ -699,15 +665,6 @@ static int jcop4_card_ctl(struct sc_card *card, unsigned long cmd, void *ptr)
 			return SC_ERROR_NOT_SUPPORTED;
 		*(size_t *)ptr = drvdata->change_counter;
 		return SC_SUCCESS;
-               
-     /*
-     case SC_CARDCTL_JCOP_LOCK:
-     // XXX implement me 
-     return SC_ERROR_NOT_SUPPORTED;
-     case SC_CARDCTL_JCOP_GENERATE_KEY:
-               return jcop_generate_key(card,
-                              (struct sc_cardctl_jcop_genkey *) ptr);
-     */
      }
 
      return SC_ERROR_NOT_SUPPORTED;
@@ -759,13 +716,11 @@ static struct sc_card_driver * sc_get_driver(void)
      jcop_ops.init = jcop_init;
      jcop_ops.finish = jcop_finish;
      jcop_ops.read_record = jcop_read_record;
-     //jcop_ops.read_binary = jcop_read_binary;
      jcop_ops.write_binary = jcop_write_binary;
      jcop_ops.update_binary = jcop_update_binary;
      jcop_ops.select_file = jcop4_select_file;
      jcop_ops.create_file = jcop_create_file;
      jcop_ops.delete_file = jcop_delete_file;
-     //jcop_ops.list_files = jcop_list_files;
      jcop_ops.set_security_env = jcop4_set_security_env;
      jcop_ops.compute_signature = jcop4_compute_signature;
      jcop_ops.decipher = jcop4_decipher;
@@ -776,10 +731,8 @@ static struct sc_card_driver * sc_get_driver(void)
      return &jcop_drv;
 }
 
-#if 1
 struct sc_card_driver * sc_get_jcop_driver(void)
 {
      return sc_get_driver();
 }
-#endif
 
